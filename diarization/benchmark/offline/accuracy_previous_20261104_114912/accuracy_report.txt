@@ -1,0 +1,9 @@
+Speaker-count accuracy vs known ground truth
+============================================================
+  single_speaker.wav     truth=1 got=1 [OK] (7 segments)
+  conversation.wav       truth=2 got=2 [OK] (4 segments)
+  conv3.wav              truth=3 got=3 [OK] (5 segments)
+  ahnss.wav              truth=4 got=4 [OK] (36 segments)
+  afjiv.wav              truth=5 got=5 [OK] (9 segments)
+  edixl.wav              truth=6 got=6 [OK] (14 segments)
+  shortturns.wav         truth=1 got=1 [OK] (2 segments)

@@ -1,0 +1,8 @@
+body { font-family: sans-serif; max-width: 640px; margin: 2rem auto; background:#0b0f14; color:#e6e6e6; }
+button { padding: .5rem 1rem; margin-right: .5rem; cursor: pointer; }
+button:disabled { opacity: .5; cursor: not-allowed; }
+#status { font-weight: bold; }
+.turn { border-left: 3px solid #4caf50; padding: .5rem 1rem; margin: .5rem 0; background: #161b22; border-radius: 4px; }
+.turn.new-speaker { border-left-color: #ff9800; }
+.turn-header { font-weight: bold; }
+.turn-text { margin-top: .25rem; color: #cfd8dc; }

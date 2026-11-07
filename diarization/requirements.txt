@@ -1,0 +1,29 @@
+# diarization_ecapa — dependencies
+# CPU-only, ONNX Runtime native. Python 3.11+ (developed/tested on 3.12).
+
+# --- Core inference ---
+onnxruntime>=1.16.1         # ONNX inference engine (VAD, ECAPA-TDNN512 embedding)
+kaldi-native-fbank>=1.19    # FBank feature extraction for the embedding model
+sherpa-onnx>=1.10           # streaming ASR only (encoder/decoder/joiner transducer)
+numpy>=1.24
+
+# --- Audio I/O ---
+soundfile>=0.12             # WAV read/write
+librosa>=0.10                # resampling for non-16kHz inputs (lazy import)
+sounddevice>=0.4.6           # live microphone capture (streaming/microphone.py)
+
+# --- Streaming server / frontend ---
+fastapi>=0.100
+uvicorn>=0.23
+jinja2>=3.1                  # HTML templating (frontend/templates/index.html)
+python-multipart>=0.0.6      # required by FastAPI for some request types
+websockets>=11.0
+
+# --- Benchmarking ---
+matplotlib>=3.7              # latency_plots.png generation
+
+# --- Testing ---
+pytest>=7.4
+
+# --- Utilities ---
+onnx>=1.14                   # only needed if patching ONNX model metadata (inspect_model.py)

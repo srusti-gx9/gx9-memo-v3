@@ -1,0 +1,8 @@
+file,ground_truth_speakers,predicted_speakers,correct
+single_speaker.wav,1,1,True
+conversation.wav,2,2,True
+conv3.wav,3,3,True
+ahnss.wav,4,4,True
+afjiv.wav,5,5,True
+edixl.wav,6,6,True
+shortturns.wav,1,1,True

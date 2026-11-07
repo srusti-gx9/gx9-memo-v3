@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Diarization ECAPA — Live Test</title>
+  <link rel="stylesheet" href="/static/css/style.css">
+</head>
+
+<body>
+
+  <h1>Diarization ECAPA — Live Mic Test</h1>
+
+  <p id="status">Status: Idle</p>
+
+  <p id="recordingTimer">
+      Recording Time: 00:00
+  </p>
+
+  <button id="connectBtn">Connect</button>
+
+  <button id="startBtn" disabled>
+      Start Listening
+  </button>
+
+  <button id="stopBtn" disabled>
+      Stop Listening
+  </button>
+
+  <button id="disconnectBtn" disabled>
+      Disconnect
+  </button>
+
+  <hr>
+
+  <div id="turns"></div>
+
+  <script src="/static/js/app.js"></script>
+
+</body>
+</html>

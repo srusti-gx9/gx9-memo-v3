@@ -1,0 +1,17 @@
+COMBINED (all files, all repeats)
+============================================================
+n turns      : 390
+P50          : 26.24 ms
+P90          : 66.42 ms
+P95          : 78.54 ms
+P99          : 154.70 ms
+Max          : 258.55 ms
+
+RTF per file (lower is better; <1.0 = faster than real-time)
+------------------------------------------------------------
+  conv3.wav                 mean RTF=0.0181  max RTF=0.0242
+  conversation.wav          mean RTF=0.0189  max RTF=0.0208
+  en_0.wav                  mean RTF=0.0231  max RTF=0.0290
+  en_1.wav                  mean RTF=0.0198  max RTF=0.0264
+  shortturns.wav            mean RTF=0.0129  max RTF=0.0174
+  single_speaker.wav        mean RTF=0.0187  max RTF=0.0225

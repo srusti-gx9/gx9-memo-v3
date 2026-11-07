@@ -1,0 +1,10 @@
+__pycache__/
+.pytest_cache/
+*.pyc
+*.log
+models/*.gguf
+llama.cpp/build
+meeting_bot/audio_files/
+diarization/output/
+diarization/profiles/
+logs/

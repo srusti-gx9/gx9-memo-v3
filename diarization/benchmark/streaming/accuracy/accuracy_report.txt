@@ -1,0 +1,9 @@
+Streaming speaker-count accuracy vs known ground truth
+============================================================
+  single_speaker.wav     truth=1 got=1 [OK]
+  conversation.wav       truth=2 got=2 [OK]
+  conv3.wav              truth=3 got=3 [OK]
+  ahnss.wav              truth=4 got=4 [OK]
+  afjiv.wav              truth=5 got=5 [OK]
+  edixl.wav              truth=6 got=6 [OK]
+  shortturns.wav         truth=1 got=1 [OK]
