@@ -8,3 +8,6 @@ meeting_bot/audio_files/
 diarization/output/
 diarization/profiles/
 logs/
+enroll_audio/
+*.pre_enroll
+*.pre_names
