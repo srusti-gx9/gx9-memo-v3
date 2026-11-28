@@ -10,6 +10,7 @@ from __future__ import annotations
 import numpy as np
 
 from config import ThresholdConfig
+from embedding.normalize import l2_normalize
 from .speaker_memory import PendingCandidate, SpeakerProfile
 
 
@@ -19,6 +20,10 @@ class SpeakerManager:
         self.speakers: list[SpeakerProfile] = []
         self.candidates: list[PendingCandidate] = []
         self._next_id = 0
+        # Voice enrollment: ids 0..num_enrolled-1 are people loaded before the
+        # meeting; names maps their speaker id to the person's name.
+        self.names: dict[int, str] = {}
+        self.num_enrolled = 0
 
     @property
     def num_speakers(self) -> int:
@@ -32,6 +37,24 @@ class SpeakerManager:
         spk = SpeakerProfile(self._next_id, emb, duration, self._cfg.gallery_size)
         self._next_id += 1
         self.speakers.append(spk)
+        return spk
+
+    def preload(self, name: str, emb: np.ndarray, samples=()) -> SpeakerProfile:
+        """Add a known (enrolled) person before the meeting starts.
+
+        Must be called before any new speaker has been created, so that
+        enrolled people always hold ids 0..num_enrolled-1.
+        """
+        if self.num_speakers != self.num_enrolled:
+            raise RuntimeError("preload() must be called before the meeting starts")
+        if self.num_speakers >= self._cfg.max_speakers:
+            raise ValueError("more enrolled people than max_speakers")
+        spk = self.enroll(emb, 0.0)
+        # keep the person's natural voice variation: index 0 stays the average
+        for v in list(samples)[: self._cfg.gallery_size - 1]:
+            spk.gallery.append(l2_normalize(np.asarray(v, dtype=np.float32)))
+        self.names[spk.id] = name
+        self.num_enrolled += 1
         return spk
 
     def best_candidate(self, emb: np.ndarray) -> tuple[PendingCandidate | None, float]:
@@ -81,3 +104,5 @@ class SpeakerManager:
         self.speakers = []
         self.candidates = []
         self._next_id = 0
+        self.names = {}
+        self.num_enrolled = 0

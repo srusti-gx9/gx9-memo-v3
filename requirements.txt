@@ -1,0 +1,40 @@
+# ============================================================
+# GX9 MEMO V4 - MASTER PYTHON REQUIREMENTS
+# ============================================================
+
+# Numerical processing
+numpy>=1.24
+
+# ONNX inference - Silero VAD and ECAPA embeddings
+onnxruntime>=1.16.1
+
+# Audio processing and feature extraction
+soundfile>=0.12
+librosa>=0.10
+scipy>=1.11                # resample_poly in the live integration (required)
+kaldi-native-fbank>=1.19
+sounddevice>=0.4.6
+
+# Speech recognition
+sherpa-onnx>=1.10
+faster-whisper>=1.2.1,<2.0   # Whisper ASR used in live meetings
+
+# Backend and API services
+fastapi>=0.100
+uvicorn>=0.23
+jinja2>=3.1
+python-multipart>=0.0.6
+websockets>=11.0
+
+# HTTP and WebSocket clients
+requests>=2.31
+websocket-client>=1.7     # optional: meet_state_watcher.py
+
+# Google Drive audio acquisition
+gdown>=5.1                  # optional: Google Drive enrollment audio download
+
+# Benchmarking and visualization
+matplotlib>=3.7
+
+# Testing
+pytest>=7.4

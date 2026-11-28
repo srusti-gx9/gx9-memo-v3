@@ -48,15 +48,27 @@ class DiarizationResult:
     is_new: bool
     confidence: float = 0.0
     reason: str = ""
+    margin: float = 0.0
+
+
+# Label rule for enrolled people (display only; clustering is unchanged).
+NAME_MATCH_MARGIN = 0.05      # a >=assign_threshold match needs this lead over the next speaker
+NAME_REID_MIN_SIM = 0.45      # a weak re-id needs at least this similarity ...
+NAME_REID_MIN_MARGIN = 0.10   # ... and this lead over the next speaker
 
 
 class SpeakerDiarizer:
     """Public API: assign(embedding, duration) -> DiarizationResult."""
 
-    def __init__(self, cfg: ThresholdConfig) -> None:
+    def __init__(self, cfg: ThresholdConfig, profiles=None) -> None:
+        """profiles: optional list of (name, average_vector, [sample_vectors]),
+        see voice_identity.loader.load_entries(). These people are loaded as known
+        speakers; anyone else is discovered as before and labelled Speaker N."""
         self._cfg = cfg
         self._mgr = SpeakerManager(cfg)
         self._debug = True
+        self._profiles = profiles
+        self._load_profiles()
 
     @property
     def num_speakers(self) -> int:
@@ -67,6 +79,7 @@ class SpeakerDiarizer:
         cfg = self._cfg
 
         self._mgr.age_candidates()
+        self.last_candidate = None
 
         if not self._mgr.speakers:
             spk = self._mgr.enroll(emb, duration)
@@ -102,7 +115,7 @@ class SpeakerDiarizer:
                 update_status = "centroid-protected"
 
             self._log(emb, scored, s1.id, conf, f"match ({update_status})")
-            return DiarizationResult(s1.id, sim1, False, conf, "match")
+            return DiarizationResult(s1.id, sim1, False, conf, "match", margin)
 
         # ---------------------------------------------------------
         # Band 2: adaptive re-identification.
@@ -140,7 +153,7 @@ class SpeakerDiarizer:
 
             self._log(emb, scored, s1.id, conf,
                        f"re-id (bar={reid_bar:.2f}, {update_status})")
-            return DiarizationResult(s1.id, sim1, False, conf, "re-id")
+            return DiarizationResult(s1.id, sim1, False, conf, "re-id", margin)
 
         # ---------------------------------------------------------
         # Band 3: far from everyone -> candidate / hysteresis.
@@ -150,6 +163,7 @@ class SpeakerDiarizer:
     def _handle_candidate(self, emb, duration, nearest, sim_nearest, scored) -> DiarizationResult:
         cfg = self._cfg
         cand = self._mgr.add_or_open_candidate(emb, duration)
+        self.last_candidate = cand
 
         if self._mgr.is_candidate_ready(cand):
             spk = self._mgr.enroll(cand.centroid, cand.duration)
@@ -175,5 +189,52 @@ class SpeakerDiarizer:
         msg = f"[diarize] sims=[{sims}] -> Speaker {chosen_id + 1} conf={conf:.2f} ({reason})"
         (_log.info if self._debug else _log.debug)(msg)
 
+    # ---- voice enrollment -------------------------------------------
+    def _load_profiles(self) -> None:
+        if self._profiles is None:
+            return
+        for name, emb, samples in self._profiles:
+            self._mgr.preload(name, l2_normalize(emb), samples)
+        if self._mgr.names:
+            _log.info("preloaded %d enrolled voice(s): %s", len(self._mgr.names),
+                       ", ".join(self._mgr.names.values()))
+
+    UNIDENTIFIED = "Unidentified speaker"
+    last_candidate = None  # pending candidate used by the latest assign()
+
+    def label_for(self, result: DiarizationResult, strict: bool = True) -> str:
+        """Name to print for a result.
+
+        Not enrolled      -> "Speaker N" (N counts guests from 1).
+        Enrolled + a clear match (reason == "match") -> the person's name.
+        Enrolled but only a weak match (re-id / candidate pending): with
+        strict=True the name is withheld ("Unidentified speaker") so a guest
+        is never shown under an employee's name; strict=False keeps the name.
+        """
+        sid = result.speaker_id
+        name = self._mgr.names.get(sid)
+        if name is None:
+            return f"Speaker {sid - self._mgr.num_enrolled + 1}"
+        if strict and not self._clear_enough(result):
+            return self.UNIDENTIFIED
+        return name
+
+    @staticmethod
+    def _clear_enough(result) -> bool:
+        """True when an enrolled person's name can safely be printed."""
+        if result.reason == "new speaker":
+            return True
+        if result.reason == "match":
+            return result.margin >= NAME_MATCH_MARGIN
+        if result.reason == "re-id":
+            return (result.similarity >= NAME_REID_MIN_SIM
+                    and result.margin >= NAME_REID_MIN_MARGIN)
+        return False
+
+    @property
+    def enrolled_names(self) -> list[str]:
+        return list(self._mgr.names.values())
+
     def reset(self) -> None:
         self._mgr.reset()
+        self._load_profiles()

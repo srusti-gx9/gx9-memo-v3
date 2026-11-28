@@ -1,13 +1,44 @@
+# Python
 __pycache__/
 .pytest_cache/
 *.pyc
+
+# Logs and generated output
 *.log
-models/*.gguf
-llama.cpp/build
-meeting_bot/audio_files/
-diarization/output/
-diarization/profiles/
 logs/
+diarization/output/
+eval/
+meeting_bot/audio_files/
 enroll_audio/
+
+# Local browser session
+meeting_bot/chrome-meetingbot-profile/
+
+# Local and private voice-enrollment data
+voice-enrollment-system/profiles/
+voice-enrollment-system/models/
+voice-enrollment-system.old/
+diarization/profiles/
+
+# Local model files and build
+models/
+llama.cpp/
+*.gguf
+*.npz
+*.wav
+*.raw
+
+# Temporary enrollment and backup files
 *.pre_enroll
 *.pre_names
+*.pre_*
+*.bak*
+*.backup
+
+# Local review and temporary files
+diarization/benchmark/offline/latency/benchmark_new_only_backup.csv
+find_deps.py
+patch_readme.py
+llm/asr_fixes.json
+llm/incremental_memo.py
+llama.cpp-v4/

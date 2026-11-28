@@ -1,0 +1,5 @@
+numpy
+onnxruntime
+soundfile
+kaldi-native-fbank
+gdown

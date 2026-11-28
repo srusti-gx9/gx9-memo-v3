@@ -50,6 +50,8 @@ def add_voice(args):
             )
             return 2
 
+        if len(embeddings) > 40:  # evenly spaced subset
+            embeddings = embeddings[[int(i * len(embeddings) / 40) for i in range(40)]]
         store = ProfileStore(PROFILE_DIR)
         profile_id = store.save(args.name, embeddings, consent=True)
 

@@ -1,10 +1,10 @@
 """
-test_v2_pipeline_offline.py
+test_pipeline_offline.py
 
 Diagnostic script: feeds a KNOWN-GOOD recording (one we've already proven
 contains real speech via the standalone Whisper test) through the EXACT
 same StreamingPipeline.feed_chunk() path that
-meeting_bot_diarization_integration_v2.py uses for live audio.
+meeting_bot_diarization_integration.py uses for live audio.
 
 Purpose: isolate whether the bug is in:
   (a) VAD/StreamingPipeline/feed_chunk() itself, or
@@ -18,7 +18,7 @@ StreamingPipeline/VAD/feed_chunk() itself, regardless of audio source.
 
 Usage:
     cd <project-root>/integration
-    python3 test_v2_pipeline_offline.py
+    python3 test_pipeline_offline.py
 """
 
 from __future__ import annotations
@@ -114,7 +114,7 @@ def main():
         print("This means StreamingPipeline itself works correctly.")
         print("The bug is therefore likely in the LIVE capture path")
         print("(parec output format, resampling, or the read loop) in")
-        print("meeting_bot_diarization_integration_v2.py.")
+        print("meeting_bot_diarization_integration.py.")
 
 
 if __name__ == "__main__":

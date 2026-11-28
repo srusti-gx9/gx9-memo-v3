@@ -1,5 +1,5 @@
 """
-streaming_pipeline_v3.py
+streaming_pipeline_meeting.py
 
 GX9 Memo - V3 Streaming Diarization + ASR Pipeline
 
@@ -48,9 +48,14 @@ from asr.transcriber import build_asr_backend
 from preprocessing.vad import SileroVAD, SpeechSegmenter
 from utils import get_logger
 from .chunk_processor import ChunkProcessor, ProcessedTurn
+try:
+    from voice_identity.runtime import load_enrolled_profiles
+except Exception:  # voice enrollment is optional
+    def load_enrolled_profiles():
+        return None
 
 
-_log = get_logger("streaming_pipeline_v3")
+_log = get_logger("streaming_pipeline_meeting")
 
 _HISTORY_SECONDS = 60.0
 
@@ -149,6 +154,7 @@ class StreamingPipeline:
 
         diarizer = SpeakerDiarizer(
             self.cfg.threshold,
+            profiles=load_enrolled_profiles(),
         )
 
         # ----------------------------------------------------

@@ -260,7 +260,7 @@ def compact_transcript(text):
 
     for block in re.split(r"\n\s*\n", text):
         m = re.match(
-            r"\[\d+:\d+ - \d+:\d+\] (Speaker \d+)\n(.*)",
+            r"\[\d+:\d+ - \d+:\d+\] ([^\n]+?)(?:  \(new speaker\))?\n(.*)",
             block.strip(),
             re.S
         )
@@ -283,6 +283,58 @@ def compact_transcript(text):
         return text
 
     return "\n".join(turns)
+
+
+def apply_asr_fixes(text):
+    """
+    Apply the optional correction list (llm/asr_fixes.json) to the spoken
+    words only (not to speaker labels) before the text goes to the LLM.
+    The transcript file on disk is not changed. Any problem reading the
+    list leaves the text unchanged.
+    """
+
+    import re
+
+    try:
+        fixes_file = Path(__file__).resolve().parent / "asr_fixes.json"
+        if not fixes_file.exists():
+            return text
+        fixes = json.loads(fixes_file.read_text(encoding="utf-8"))
+        if not isinstance(fixes, dict) or not fixes:
+            return text
+    except Exception:
+        return text
+
+    fixed_lines = []
+    for line in text.split("\n"):
+        head, sep, words = line.partition(": ")
+        if not sep:
+            head, words = "", line
+        for wrong, right in fixes.items():
+            words = re.sub(r"\b" + re.escape(wrong) + r"\b", right, words)
+        fixed_lines.append(head + sep + words if sep else words)
+
+    return "\n".join(fixed_lines)
+
+
+def scrub_unidentified(obj):
+    """
+    The fallback label "Unidentified speaker" is not a person. An exact
+    use (owner, asked_by, answered_by ...) becomes "Unknown"; a mention
+    inside a sentence becomes "an unidentified participant".
+    """
+
+    label = "Unidentified speaker"
+
+    if isinstance(obj, dict):
+        return {k: scrub_unidentified(v) for k, v in obj.items()}
+    if isinstance(obj, list):
+        return [scrub_unidentified(v) for v in obj]
+    if isinstance(obj, str):
+        if obj.strip() == label:
+            return "Unknown"
+        return obj.replace(label, "an unidentified participant")
+    return obj
 
 
 def load_transcript(transcript_file):
@@ -310,7 +362,7 @@ def load_transcript(transcript_file):
 
         sys.exit(1)
 
-    return compact_transcript(transcript)
+    return apply_asr_fixes(compact_transcript(transcript))
 
 
 # ======================================================================
@@ -402,6 +454,14 @@ SPEAKER RULES:
   the mapping, for example:
   "Speaker 1 is Alice."
 - If no explicit mapping exists, ALWAYS use the original speaker ID.
+- Some speaker labels are real names (for example "Srusti" or
+  "Abinaya"). They come from voice enrollment: use them exactly
+  as written. They count as speaker identifiers that appear in the
+  transcript.
+- The label "Unidentified speaker" means a real participant whose
+  voice could not be matched. It is NOT a person's name. Never use
+  it as the owner of an action item or commitment, or as the person
+  who asked or answered a question: write "Unknown" in those fields.
 
 SUMMARY:
 
@@ -416,12 +476,16 @@ TOPICS:
 DECISIONS:
 
 - Include only decisions explicitly made, agreed, confirmed,
-  approved, rejected, or finalized.
-- Questions and suggestions are NOT decisions.
+  approved, rejected, or finalized during the meeting.
+- A suggestion, possibility, question, preference, or proposed
+  enhancement is NOT a decision unless participants explicitly
+  agree to it.
+- Do not convert technical explanations into decisions.
 
 ACTION ITEMS:
 
-Extract concrete tasks.
+Extract only concrete tasks that were explicitly assigned,
+requested, or clearly accepted by a participant.
 
 Each action item must contain:
 
@@ -433,15 +497,29 @@ Each action item must contain:
 
 Rules:
 
-- owner must be a speaker only when clearly identifiable.
+- There must be clear evidence that the task is expected to be done.
+- A suggestion, idea, possibility, explanation, or discussion of
+  something that could be implemented is NOT an action item.
+- Do not assign a task to someone merely because they discussed it.
+- Do not assume that the person presenting the project owns every
+  task mentioned during the meeting.
+- Use an owner only when the transcript clearly identifies the
+  person accepting or receiving the task.
 - If ownership is uncertain, use "".
-- Do not invent deadlines.
-- Preserve deadline wording from the transcript.
+- Do not invent deadlines. Preserve deadline wording from the
+  transcript when explicitly stated.
+- Do not turn an unanswered question into an action item.
 
 COMMITMENTS:
 
-- Extract explicit promises or commitments.
-- Do not treat general discussion as a commitment.
+- Extract only explicit promises or clear statements of personal
+  intent to perform a specific future task.
+- The speaker must clearly accept responsibility for the commitment.
+- Statements explaining existing work, offering an explanation,
+  or saying that something could be explored are NOT commitments.
+- Do not duplicate a requested task as a personal commitment unless
+  the participant explicitly accepts it.
+- Do not infer commitments from a person's role or participation.
 
 QUESTIONS:
 
@@ -456,29 +534,61 @@ Each question must contain:
   "answer": ""
 }
 
-If unanswered:
+Rules:
 
-"answered_by": ""
-"answer": ""
+- Include genuine questions, not rhetorical statements or suggestions.
+- Preserve the meaning of the question.
+- Identify asked_by only when the transcript clearly establishes
+  the speaker.
+- Identify answered_by only when the transcript clearly establishes
+  who actually responded.
+- Do not assume that the next speaker answered the question.
+- If the asker or answerer is uncertain, use "".
+- If unanswered, use:
+  "answered_by": ""
+  "answer": ""
+- Do not invent answers or combine unrelated statements into an answer.
 
 FOLLOW_UPS:
 
-- Extract explicit follow-up activities or items that need
-  to be revisited later.
+- Include only explicit activities that participants agreed to revisit,
+  investigate, discuss, review, or perform later.
+- A topic merely mentioned during the meeting is NOT automatically
+  a follow-up.
+- Do not duplicate action items unless there is a distinct later
+  review or discussion explicitly mentioned.
 
 RISKS:
 
-- Extract actual risks or concerns explicitly mentioned.
-- Do not invent risks.
+- Include only explicitly discussed concerns or potential negative
+  outcomes that could affect the project.
+- Distinguish a stated risk from an existing technical limitation.
+- Do not turn an explanation, assumption, or general difficulty
+  into a risk without supporting evidence.
+- Preserve the scope of the concern. For example, a subscription
+  mentioned for separate audio streams must not become a claim that
+  all speaker identification requires a subscription.
 
 BLOCKERS:
 
-- Extract actual blockers explicitly mentioned.
+- Include only current issues explicitly described as preventing
+  progress or preventing a specific task from being completed.
+- Distinguish a blocker from a limitation, inconvenience, missing
+  feature, or proposed improvement.
+- Do not describe a technical limitation as a project-wide blocker
+  unless the transcript supports that scope.
+- Do not claim that a platform prohibits recording when the transcript
+  only discusses API access, permissions, subscriptions, or privacy
+  concerns.
 
 DEPENDENCIES:
 
-- Extract things that must happen before another task/activity
-  can proceed.
+- Include only explicitly stated prerequisites that must be satisfied
+  before a particular task or activity can proceed.
+- Do not infer dependencies from technical architecture or general
+  discussion.
+- State what depends on what when the transcript makes the
+  relationship clear.
 
 FINAL SPEAKER CHECK:
 
@@ -970,6 +1080,7 @@ def main():
     result = validate_meeting_intelligence(
         clean_content
     )
+    result = scrub_unidentified(result)
 
     # --------------------------------------------------------------
     # 9. Save raw + validated output

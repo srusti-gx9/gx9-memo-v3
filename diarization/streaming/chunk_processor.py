@@ -45,6 +45,7 @@ class ProcessedTurn:
     end: float
     is_new_speaker: bool
     text: str = ""
+    label: str = ""   # display name; empty -> "Speaker N"
 
 
 class ChunkProcessor:
@@ -55,6 +56,7 @@ class ChunkProcessor:
         self._asr = asr
         self._window_seconds = window_seconds
         self._last_label: int | None = None  # persists across calls -- the fix
+        self._last_text = ""  # display name of the last label
 
     def process(self, audio: np.ndarray, sample_rate: int,
                  start_abs_sample: int, end_abs_sample: int) -> list[ProcessedTurn]:
@@ -93,14 +95,17 @@ class ChunkProcessor:
             else:
                 result = self._diarizer.assign(emb, end_t - start_t)
                 label = result.speaker_id
+                self._last_text = self._diarizer.label_for(result)
                 is_new = result.is_new
 
             self._last_label = label
             text = full_text if i == n_win - 1 else ""
             results.append(ProcessedTurn(speaker=label, start=start_t, end=end_t,
-                                            is_new_speaker=is_new, text=text))
+                                            is_new_speaker=is_new, text=text,
+                                            label=self._last_text))
         return results
 
     def reset(self) -> None:
         self._diarizer.reset()
         self._last_label = None
+        self._last_text = ""

@@ -23,7 +23,7 @@
 #
 # Note:
 #   Google Meet joining/authentication is currently semi-manual.
-#   The dedicated Chrome profile must already be authenticated.
+#   The bot joins as a guest (no Google sign-in); the host must admit it.
 #   You may need to click "Join now" / "Ask to join" yourself via
 #   noVNC after the page opens -- this script does not click it
 #   for you yet.
@@ -36,7 +36,7 @@
 #   ./memo_recorder.sh "https://meet.google.com/xxx-xxxx-xxx"
 #
 # View the browser via noVNC at:
-#   http://<your-server-ip>:6080/vnc.html
+#   http://localhost:6080/vnc.html  (through the SSH tunnel)
 #
 # Control (from another terminal, while this is running):
 #   ./memo_control.sh pause
@@ -74,6 +74,49 @@ WAV_FILE="$WAV_DIR/meeting_${TIMESTAMP}.wav"
 PID_FILE="/tmp/gx9_v4_memo_parec.pid"
 PAUSE_FILE="/tmp/gx9_v4_memo_recording_paused"
 
+# --------------------------------------------------
+# Desktop services: this session stops ONLY what it started itself.
+#   NOVNC_BIND=127.0.0.1  -> noVNC reachable only through an SSH tunnel
+#   KEEP_CHROME=1         -> do not close the bot's Chrome when the recorder ends
+# --------------------------------------------------
+NOVNC_BIND="${NOVNC_BIND:-127.0.0.1}"
+XVFB_PID=""
+X11VNC_PID=""
+NOVNC_PID=""
+CHROME_STARTED=0
+
+cleanup_desktop() {
+    local name pid
+    echo
+    echo "Cleaning up desktop services started by this session..."
+
+    if [ "$CHROME_STARTED" = "1" ] && [ "${KEEP_CHROME:-0}" != "1" ]; then
+        echo "Closing the bot's Chrome (started by this session)..."
+        pkill -TERM -f "chrome.*$PROFILE" 2>/dev/null || true
+        sleep 2
+    fi
+
+    for name in NOVNC X11VNC XVFB; do
+        case "$name" in
+            NOVNC)  pid="$NOVNC_PID" ;;
+            X11VNC) pid="$X11VNC_PID" ;;
+            XVFB)   pid="$XVFB_PID" ;;
+        esac
+        [ -n "$pid" ] || continue
+        if kill -0 "$pid" 2>/dev/null; then
+            echo "Stopping $name (PID $pid)..."
+            kill -TERM "$pid" 2>/dev/null || true
+            wait "$pid" 2>/dev/null || true
+        else
+            echo "$name (PID $pid) had already stopped."
+        fi
+    done
+
+    echo "Desktop cleanup finished."
+}
+
+trap cleanup_desktop EXIT
+
 # Safety net: if you Ctrl+C this script instead of using
 # ./memo_control.sh stop, parec would otherwise keep running as an
 # orphaned background process with no WAV ever produced. This trap
@@ -94,6 +137,7 @@ echo
 if ! pgrep -f "Xvfb $DISPLAY_NUM" >/dev/null; then
     echo "[1/5] Starting Xvfb..."
     Xvfb $DISPLAY_NUM -screen 0 1280x720x24 >/tmp/xvfb.log 2>&1 &
+    XVFB_PID=$!
     sleep 2
 else
     echo "[1/5] Xvfb already running."
@@ -108,6 +152,7 @@ export DISPLAY=$DISPLAY_NUM
 if ! pgrep -f "x11vnc -display $DISPLAY_NUM" >/dev/null; then
     echo "[2/5] Starting x11vnc..."
     x11vnc -display $DISPLAY_NUM -localhost -nopw >/tmp/x11vnc.log 2>&1 &
+    X11VNC_PID=$!
     sleep 2
 else
     echo "[2/5] x11vnc already running."
@@ -119,8 +164,9 @@ fi
 
 if ! ss -ltn | grep -q ':6080'; then
     echo "[3/5] Starting noVNC..."
-    websockify --web=/usr/share/novnc/ 6080 localhost:5900 \
+    websockify --web=/usr/share/novnc/ "${NOVNC_BIND}:6080" localhost:5900 \
         >/tmp/novnc.log 2>&1 &
+    NOVNC_PID=$!
     sleep 2
 else
     echo "[3/5] noVNC already running."
@@ -130,7 +176,7 @@ fi
 # Start Chrome, pointed at the supplied Meet URL
 # --------------------------------------------------
 
-PROFILE="$PROJECT_ROOT/chrome-meetingbot-profile"
+PROFILE="${CHROME_PROFILE:-$PROJECT_ROOT/chrome-meetingbot-profile}"
 
 if ! pgrep -f "chrome.*$PROFILE" >/dev/null; then
 
@@ -146,6 +192,7 @@ if ! pgrep -f "chrome.*$PROFILE" >/dev/null; then
         --autoplay-policy=no-user-gesture-required \
         "$MEET_URL" \
         >/tmp/chrome-meet.log 2>&1 &
+    CHROME_STARTED=1
 
     sleep 5
 
@@ -175,7 +222,7 @@ echo "$MEET_SINK"
 echo
 echo "========================================="
 echo " Join the meeting now via noVNC:"
-echo " http://<your-server-ip>:6080/vnc.html"
+echo " http://localhost:6080/vnc.html  (through the SSH tunnel)"
 echo "========================================="
 echo
 echo "Once you (and the bot, if needed) are actually in the call,"

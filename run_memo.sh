@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 
 # ================================================================
-# GX9 MEMO V8 - AUTOMATED MEETING INTELLIGENCE
-# Existing V6 and Python pipeline files remain unchanged.
+# GX9 MEMO - AUTOMATED MEETING INTELLIGENCE
+# Existing Python pipeline files remain unchanged.
 # ================================================================
 
 set -uo pipefail
@@ -16,7 +16,7 @@ export PYTHONPATH="$PROJECT_ROOT/diarization:${PYTHONPATH:-}"
 
 RECORDER="$PROJECT_ROOT/meeting_bot/scripts/memo_recorder.sh"
 RECORDER_CONTROL="$PROJECT_ROOT/meeting_bot/scripts/memo_control.sh"
-PIPELINE="$PROJECT_ROOT/integration/meeting_bot_diarization_integration_v3.py"
+PIPELINE="$PROJECT_ROOT/integration/meeting_bot_diarization_integration.py"
 LLM_SCRIPT="$PROJECT_ROOT/llm/meeting_intelligence_runner.py"
 
 TRANSCRIPT_DIR="$PROJECT_ROOT/meeting_bot/audio_files/wav"
@@ -25,12 +25,12 @@ LLAMA_SERVER="$PROJECT_ROOT/llama.cpp/build/bin/llama-server"
 MODEL="$PROJECT_ROOT/models/Qwen3.5-4B-Q8_0.gguf"
 
 BASE_URL="http://127.0.0.1:8090"
-QWEN_LOG="$PROJECT_ROOT/logs/qwen_v8.log"
+QWEN_LOG="$PROJECT_ROOT/logs/qwen.log"
 
 QWEN_THREADS="${QWEN_THREADS:-8}"
 QWEN_CTX="${QWEN_CTX:-20480}"
 QWEN_WAIT="${QWEN_WAIT:-180}"
-KEEP_QWEN="${KEEP_QWEN:-0}"
+KEEP_QWEN="${KEEP_QWEN:-1}"
 
 # ------------------------------------------------
 # 2. SESSION STATE
@@ -52,7 +52,7 @@ RECORDING_STARTED=0
 
 if [[ $# -lt 1 ]]; then
     echo
-    echo 'Usage: ./run_memo_v8.sh "https://meet.google.com/xxx-xxxx-xxx"'
+    echo 'Usage: ./run_memo.sh "https://meet.google.com/xxx-xxxx-xxx"'
     echo
     exit 1
 fi
@@ -124,7 +124,7 @@ start_qwen() {
 
     if ss -ltn | grep -qE ':8090[[:space:]]'; then
         echo "ERROR: Port 8090 is occupied, but Qwen is not healthy."
-        echo "V8 will not terminate an unknown process."
+        echo "The launcher will not terminate an unknown process."
         ss -ltnp | grep ':8090' || true
         return 1
     fi
@@ -134,7 +134,7 @@ start_qwen() {
     echo "Context: $QWEN_CTX"
     echo "Log: $QWEN_LOG"
 
-    "$LLAMA_SERVER" \
+    setsid "$LLAMA_SERVER" \
         -m "$MODEL" \
         --host 127.0.0.1 \
         --port 8090 \
@@ -173,7 +173,7 @@ start_qwen() {
 }
 
 # ------------------------------------------------
-# 7. STOP ONLY THE QWEN INSTANCE STARTED BY V8
+# 7. STOP ONLY THE QWEN INSTANCE STARTED BY THE LAUNCHER
 # ------------------------------------------------
 
 stop_qwen() {
@@ -182,28 +182,28 @@ stop_qwen() {
 
         if [[ "$KEEP_QWEN" == "1" ]]; then
             echo "Keeping the Qwen server running (KEEP_QWEN=1)."
-            return
-        fi
-
-        echo "Stopping Qwen server started by V8..."
-
-        if kill -0 "$QWEN_PID" 2>/dev/null; then
-            kill -TERM "$QWEN_PID" 2>/dev/null || true
-
-            for ((i=1; i<=15; i++)); do
-                if ! kill -0 "$QWEN_PID" 2>/dev/null; then
-                    break
-                fi
-                sleep 1
-            done
+        else
+            echo "Stopping Qwen server started by the launcher..."
 
             if kill -0 "$QWEN_PID" 2>/dev/null; then
-                echo "Qwen did not stop gracefully. Sending SIGKILL."
-                kill -KILL "$QWEN_PID" 2>/dev/null || true
+                kill -TERM "$QWEN_PID" 2>/dev/null || true
+
+                for ((i=1; i<=15; i++)); do
+                    if ! kill -0 "$QWEN_PID" 2>/dev/null; then
+                        break
+                    fi
+                    sleep 1
+                done
+
+                if kill -0 "$QWEN_PID" 2>/dev/null; then
+                    echo "Qwen did not stop gracefully. Sending SIGKILL."
+                    kill -KILL "$QWEN_PID" 2>/dev/null || true
+                fi
             fi
+
+            wait "$QWEN_PID" 2>/dev/null || true
         fi
 
-        wait "$QWEN_PID" 2>/dev/null || true
         QWEN_STARTED=0
     fi
 
@@ -286,22 +286,40 @@ run_meeting_intelligence() {
 
 ensure_pulseaudio() {
 
-    if ! command -v pulseaudio >/dev/null 2>&1; then
-        echo "PulseAudio command not found; recorder will use its existing setup."
-        return 0
+    if ! command -v pactl >/dev/null 2>&1; then
+        echo "ERROR: pactl command not found."
+        return 1
     fi
 
-    if ! pulseaudio --check 2>/dev/null; then
-        echo "Starting PulseAudio..."
-        pulseaudio --start --exit-idle-time=-1 2>/dev/null || true
-        sleep 2
+    if ! pactl info >/dev/null 2>&1; then
+        echo "PulseAudio is not responding. Trying systemd socket activation..."
+
+        systemctl --user reset-failed pulseaudio.socket pulseaudio.service \
+            >/dev/null 2>&1 || true
+        systemctl --user start pulseaudio.socket >/dev/null 2>&1 || true
+
+        for attempt in {1..15}; do
+            if pactl info >/dev/null 2>&1; then
+                break
+            fi
+            sleep 1
+        done
     fi
 
-    if pulseaudio --check 2>/dev/null; then
-        echo "PulseAudio is running."
-    else
-        echo "WARNING: PulseAudio is not confirmed running."
+    if ! pactl info >/dev/null 2>&1; then
+        echo "ERROR: PulseAudio is unavailable. No manual daemon will be started."
+        return 1
     fi
+
+    if ! pactl list short sinks |
+        awk '$2 == "meet_sink" { found=1 } END { exit !found }'; then
+        echo "ERROR: PulseAudio is running, but meet_sink is missing."
+        return 1
+    fi
+
+    echo "PulseAudio connection verified."
+    echo "Meeting audio sink meet_sink is available."
+    return 0
 }
 
 # ------------------------------------------------
@@ -321,7 +339,7 @@ cleanup() {
 
     echo
     echo "==============================================="
-    echo " GX9 MEMO V8 - SESSION SHUTDOWN"
+    echo " GX9 MEMO - SESSION SHUTDOWN"
     echo "==============================================="
 
     # Stop transcription first.
@@ -341,7 +359,7 @@ cleanup() {
             done
 
             if kill -0 "$PIPELINE_PID" 2>/dev/null; then
-                echo "Pipeline did not stop within 30 seconds."
+                echo "Pipeline did not stop within 5 minutes."
                 kill -KILL "$PIPELINE_PID" 2>/dev/null || true
             fi
         fi
@@ -395,7 +413,7 @@ cleanup() {
 
     echo
     echo "==============================================="
-    echo " GX9 MEMO V8 - SESSION COMPLETE"
+    echo " GX9 MEMO - SESSION COMPLETE"
     echo "==============================================="
 
     if [[ "$LLM_EXIT_CODE" -eq 0 ]]; then
@@ -404,12 +422,7 @@ cleanup() {
         echo "WARNING: Meeting intelligence was not generated."
     fi
 
-    if [[ "$QWEN_STARTED" -eq 1 && "$KEEP_QWEN" != "1" ]]; then
-        stop_qwen
-    else
-        echo "Existing Qwen server left running."
-        stop_qwen
-    fi
+    stop_qwen
 
     echo
     echo "Check output files in:"
@@ -435,7 +448,7 @@ trap 'exit 130' INT TERM
 
 echo
 echo "================================================"
-echo " GX9 MEMO V8 - AUTOMATED MEETING INTELLIGENCE"
+echo " GX9 MEMO - AUTOMATED MEETING INTELLIGENCE"
 echo "================================================"
 echo
 echo "Project: $PROJECT_ROOT"
@@ -457,7 +470,11 @@ touch "$SESSION_MARKER"
 
 # Start audio environment.
 
-ensure_pulseaudio
+if ! ensure_pulseaudio; then
+    echo "ERROR: Audio setup failed. No recording was started."
+    rm -f -- "$SESSION_MARKER"
+    exit 1
+fi
 
 # Start recorder.
 
@@ -468,15 +485,67 @@ echo "Starting meeting recorder..."
 RECORDER_PID=$!
 
 echo "Recorder PID: $RECORDER_PID"
-echo "Waiting for recorder initialization..."
-sleep 5
+echo "Waiting for the actual audio-capture process (maximum 60 seconds)..."
 
-if ! kill -0 "$RECORDER_PID" 2>/dev/null; then
-    echo "ERROR: Recorder exited during startup."
-    wait "$RECORDER_PID" || true
+RECORDER_PID_FILE="/tmp/gx9_v4_memo_parec.pid"
+PAREC_PID=""
+RECORDER_START_WAIT=60
+
+for ((attempt=1; attempt<=RECORDER_START_WAIT; attempt++)); do
+
+    if [[ -f "$RECORDER_PID_FILE" &&
+          "$RECORDER_PID_FILE" -nt "$SESSION_MARKER" ]]; then
+
+        candidate_pid="$(cat "$RECORDER_PID_FILE" 2>/dev/null || true)"
+
+        if [[ "$candidate_pid" =~ ^[0-9]+$ ]] &&
+           kill -0 "$candidate_pid" 2>/dev/null &&
+           [[ "$(cat "/proc/$candidate_pid/comm" 2>/dev/null)" == "parec" ]]; then
+            PAREC_PID="$candidate_pid"
+            break
+        fi
+    fi
+
+    if ! kill -0 "$RECORDER_PID" 2>/dev/null; then
+        break
+    fi
+
+    sleep 1
+done
+
+if [[ -z "$PAREC_PID" ]]; then
+    echo "ERROR: A verified parec audio-capture process did not start."
+
+    if [[ -f "$RECORDER_PID_FILE" &&
+          "$RECORDER_PID_FILE" -nt "$SESSION_MARKER" ]]; then
+
+        candidate_pid="$(cat "$RECORDER_PID_FILE" 2>/dev/null || true)"
+
+        if [[ "$candidate_pid" =~ ^[0-9]+$ ]] &&
+           kill -0 "$candidate_pid" 2>/dev/null &&
+           [[ "$(cat "/proc/$candidate_pid/comm" 2>/dev/null)" == "parec" ]]; then
+            echo "Stopping this session's verified parec process..."
+            "$RECORDER_CONTROL" stop || true
+            wait "$RECORDER_PID" 2>/dev/null || true
+        else
+            if kill -0 "$RECORDER_PID" 2>/dev/null; then
+                kill -TERM "$RECORDER_PID" 2>/dev/null || true
+            fi
+            wait "$RECORDER_PID" 2>/dev/null || true
+        fi
+    else
+        if kill -0 "$RECORDER_PID" 2>/dev/null; then
+            kill -TERM "$RECORDER_PID" 2>/dev/null || true
+        fi
+        wait "$RECORDER_PID" 2>/dev/null || true
+    fi
+
     RECORDER_PID=""
+    rm -f -- "$SESSION_MARKER"
     exit 1
 fi
+
+echo "Audio capture verified. parec PID: $PAREC_PID"
 
 RECORDING_STARTED=1
 
@@ -499,7 +568,7 @@ echo
 
 # Start live transcription pipeline.
 
-echo "Starting live V6 transcription pipeline..."
+echo "Starting live transcription pipeline..."
 
 python3 "$PIPELINE" &
 PIPELINE_PID=$!

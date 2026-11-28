@@ -24,6 +24,11 @@ from preprocessing.audio_utils import load_wav
 from preprocessing.vad import SileroVAD, SpeechSegmenter
 from utils import RTFMeter, Stopwatch, get_logger
 from .segments import Segment, merge_consecutive
+try:
+    from voice_identity.runtime import load_enrolled_profiles
+except Exception:  # voice enrollment is optional
+    def load_enrolled_profiles():
+        return None
 
 _log = get_logger("offline_pipeline")
 
@@ -40,7 +45,7 @@ class OfflinePipeline:
         self._vad = SileroVAD(self.cfg.vad, self.cfg.threads, sr)
         self._segmenter = SpeechSegmenter(self._vad, self.cfg.vad, sr)
         self._embedder = EmbeddingExtractor(self.cfg.embedding, self.cfg.threads, sr)
-        self._diarizer = SpeakerDiarizer(self.cfg.threshold)
+        self._diarizer = SpeakerDiarizer(self.cfg.threshold, profiles=load_enrolled_profiles())
         self._asr = build_asr_backend(self.cfg.asr, self.cfg.threads)
 
         self._sr = sr
@@ -48,6 +53,9 @@ class OfflinePipeline:
         self._segments: list[Segment] = []
         self._meter = RTFMeter()
         self._last_label: int | None = None  # persists across turns -- the fix
+        self._last_text = ""  # display name of the last label
+        self._pending = []  # (segment index, pending candidate) awaiting confirmation
+        self._last_cand = None
 
     def run_file(self, path: str) -> dict:
         """Diarize a WAV file. Returns metadata (segments, num_speakers, rtf)."""
@@ -79,9 +87,9 @@ class OfflinePipeline:
 
         meta = {
             "uri": Path(path).stem,
-            "num_speakers": self._diarizer.num_speakers,
+            "num_speakers": len({s.speaker for s in merged}),
             "segments": [
-                {"speaker": s.speaker+1, "start": round(s.start, 3), "end": round(s.end, 3),
+                {"speaker": s.speaker+1, "label": s.label or f"Speaker {s.speaker + 1}", "start": round(s.start, 3), "end": round(s.end, 3),
                  "text": s.text}
                 for s in merged
             ],
@@ -122,8 +130,31 @@ class OfflinePipeline:
                     result = self._diarizer.assign(emb, b_t - a_t)
                 self._meter.add_stage("cluster", sw.elapsed)
                 label = result.speaker_id
+                self._last_text = self._diarizer.label_for(result)
+                self._last_cand = None
+                if (result.reason == "candidate pending"
+                        and self._last_text == self._diarizer.UNIDENTIFIED):
+                    self._last_cand = self._diarizer.last_candidate
+                elif result.reason == "new speaker":
+                    self._relabel_pending(self._diarizer.last_candidate, label, self._last_text)
             self._last_label = label
-            self._segments.append(Segment(label, a_t, b_t))
+            self._segments.append(Segment(label, a_t, b_t, label=self._last_text))
+            if self._last_cand is not None:
+                self._pending.append((len(self._segments) - 1, self._last_cand))
+
+    def _relabel_pending(self, cand, speaker_id, text) -> None:
+        """A pending candidate just became a real speaker: give the turns that
+        were waiting on it (shown as Unidentified) the new speaker's identity."""
+        if cand is None:
+            return
+        keep = []
+        for idx, c in self._pending:
+            if c is cand:
+                s = self._segments[idx]
+                self._segments[idx] = Segment(speaker_id, s.start, s.end, label=text)
+            else:
+                keep.append((idx, c))
+        self._pending = keep
 
     def _reset_run(self) -> None:
         self._segmenter.reset()
@@ -132,10 +163,13 @@ class OfflinePipeline:
         self._segments = []
         self._meter = RTFMeter()
         self._last_label = None
+        self._last_text = ""
+        self._pending = []
+        self._last_cand = None
 
     def _log_report(self, merged: list[Segment]) -> None:
         print("\n" + self._meter.report())
-        print(f"\nSpeakers: {self._diarizer.num_speakers}")
+        print(f"\nSpeakers: {len({s.speaker for s in merged})}")
         print("\nMerged segments:")
         for seg in merged:
             print(f"  {seg}")

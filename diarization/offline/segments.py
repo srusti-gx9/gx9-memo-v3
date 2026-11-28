@@ -13,13 +13,15 @@ class Segment:
     start: float
     end: float
     text: str = ""
+    label: str = ""   # display name; empty -> "Speaker N"
 
     @property
     def duration(self) -> float:
         return self.end - self.start
 
     def __str__(self) -> str:
-        base = f"Speaker {self.speaker + 1}: {self.start:6.2f}s --> {self.end:6.2f}s"
+        name = self.label or f"Speaker {self.speaker + 1}"
+        base = f"{name}: {self.start:6.2f}s --> {self.end:6.2f}s"
         return f"{base}  \"{self.text}\"" if self.text else base
 
 
@@ -31,13 +33,13 @@ def merge_consecutive(segments: list[Segment], max_gap: float = 0.75) -> list[Se
     if not segments:
         return []
     ordered = sorted(segments, key=lambda s: s.start)
-    merged: list[Segment] = [Segment(ordered[0].speaker, ordered[0].start, ordered[0].end, ordered[0].text)]
+    merged: list[Segment] = [Segment(ordered[0].speaker, ordered[0].start, ordered[0].end, ordered[0].text, ordered[0].label)]
     for seg in ordered[1:]:
         cur = merged[-1]
-        if seg.speaker == cur.speaker and (seg.start - cur.end) <= max_gap:
+        if seg.speaker == cur.speaker and seg.label == cur.label and (seg.start - cur.end) <= max_gap:
             cur.end = max(cur.end, seg.end)
             if seg.text:
                 cur.text = (cur.text + " " + seg.text).strip() if cur.text else seg.text
         else:
-            merged.append(Segment(seg.speaker, seg.start, seg.end, seg.text))
+            merged.append(Segment(seg.speaker, seg.start, seg.end, seg.text, seg.label))
     return merged
