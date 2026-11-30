@@ -42,3 +42,4 @@ patch_readme.py
 llm/asr_fixes.json
 llm/incremental_memo.py
 llama.cpp-v4/
+meeting_bot/audio_files/meetings.db
