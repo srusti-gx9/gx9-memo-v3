@@ -272,6 +272,7 @@ while kill -0 "$PAREC_PID" 2>/dev/null; do
     sleep 1
 done
 
+rm -f "$PID_FILE" "$PAUSE_FILE"
 echo "Recording process ended."
 
 # --------------------------------------------------
