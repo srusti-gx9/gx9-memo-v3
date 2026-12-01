@@ -29,6 +29,7 @@ from __future__ import annotations
 import numpy as np
 
 from .base import ASRBackend
+from .text_formatting import format_transcript
 
 import os
 
@@ -76,4 +77,4 @@ class WhisperASR(ASRBackend):
         )
 
         text = " ".join(seg.text.strip() for seg in segments)
-        return text.strip()
+        return format_transcript(text)

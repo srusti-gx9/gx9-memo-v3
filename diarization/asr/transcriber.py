@@ -14,6 +14,7 @@ import numpy as np
 from config import ASRConfig, ThreadConfig
 from utils import get_logger
 from .base import ASRBackend, NullASR
+from .text_formatting import format_transcript
 
 _log = get_logger("asr.transcriber")
 
@@ -45,7 +46,7 @@ class SherpaOnnxASR(ASRBackend):
         stream.input_finished()
         while self._recognizer.is_ready(stream):
             self._recognizer.decode_stream(stream)
-        return self._recognizer.get_result(stream).strip()
+        return format_transcript(self._recognizer.get_result(stream))
 
 
 def build_asr_backend(cfg: ASRConfig, threads: ThreadConfig) -> ASRBackend:
